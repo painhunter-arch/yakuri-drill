@@ -1,5 +1,5 @@
-/* 薬理学ドリル オフライン用（版ごとにキャッシュを入れ替える） */
-const VERSION = '2026.09.29';
+/* オフライン用（版ごとにキャッシュを入れ替える） */
+const VERSION = '2026.11.30';
 const CACHE = 'yakuri-' + VERSION;
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
                 './icon-192.png', './icon-512.png', './icon-180.png'];
@@ -24,7 +24,6 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
-  // 本体は通信を優先し、取れなければキャッシュを使う（更新がすぐ届く）
   e.respondWith((async () => {
     try {
       const res = await fetch(e.request);
