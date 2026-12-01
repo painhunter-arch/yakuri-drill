@@ -1,5 +1,5 @@
 /* オフライン用（版ごとにキャッシュを入れ替える） */
-const VERSION = '2026.12.01';
+const VERSION = '2026.12.01b';
 const CACHE = 'yakuri-' + VERSION;
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
                 './icon-192.png', './icon-512.png', './icon-180.png'];
