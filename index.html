@@ -126,8 +126,15 @@ table.ledger td.num{text-align:right;font-variant-numeric:tabular-nums;white-spa
 .mrow .mr{flex:1;padding:11px 12px;font-size:14px;line-height:1.55;display:flex;align-items:center}
 .mrow .mr i{font-style:normal;border-radius:4px;transition:none}
 .mlist.hide .mrow:not(.open) .mr i{background:#c9303a;color:#c9303a;box-shadow:0 0 0 2px #c9303a}
-.mrow.mk{border-color:var(--wrong);border-width:2px}
-.mrow.mk .ml::before{content:'●';color:var(--wrong);font-size:10px;margin-right:6px;flex:none}
+.mrow.mk{border-color:var(--accent);border-width:2px}
+.mck{flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-left:1px solid var(--line)}
+.mck button{
+  width:27px;height:27px;flex:none;padding:0;border:1.5px solid var(--line);border-radius:7px;
+  background:var(--surface);font-size:12px;line-height:1;color:var(--muted);font-family:inherit
+}
+.mck button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.mhead{display:flex;justify-content:flex-end;align-items:center;gap:4px;font-size:11px;color:var(--muted);margin:2px 2px -2px 0}
+.mhead i{font-style:normal;width:27px;text-align:center}
 .mbar{display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap}
 .mbar button{
   background:var(--surface);border:1px solid var(--line);border-radius:999px;
@@ -259,7 +266,7 @@ label.fl input{display:block;width:100%;margin-top:4px;padding:11px;font-size:16
 "use strict";
 /* ============ データ ============ */
 // 問題データは端末内で復号して使う（ソースを開いても正答が読めないようにするため）
-const APP_VERSION = '2026.12.01b';
+const APP_VERSION = '2026.12.01c';
 const MODE3 = false;            // true = 3年生 国家試験特訓版
 const EXAM_KAI = 116;               // 受験する回次
 const HISSHU_LINE = 80;             // 必修問題の合格ライン（％）
@@ -849,28 +856,46 @@ VIEWS.moshi = ()=>{
 /* ============ 暗記ノート（赤シート） ============ */
 function memoSec(id){ return (MEMO&&MEMO.sections||[]).find(s=>s.id===id); }
 function memoMarks(id){ if(!S.memo) S.memo={}; if(!S.memo[id]) S.memo[id]={}; return S.memo[id]; }
-function memoMarkCount(id){ return Object.keys(memoMarks(id)).filter(k=>memoMarks(id)[k]).length; }
+/* 1項目につき3回分のチェック。ビットで保持する（1回目=1, 2回目=2, 3回目=4） */
+function memoBits(id, i){ const v=memoMarks(id)[i]; return (typeof v==='number')? v : (v?1:0); }
+function memoNth(id, i, n){ return (memoBits(id,i) >> n) & 1; }
+function memoToggle(id, i, n){
+  const m=memoMarks(id);
+  const v = memoBits(id,i) ^ (1<<n);
+  if(v) m[i]=v; else delete m[i];
+  return v;
+}
+function memoCount(id, i){ const v=memoBits(id,i); return (v&1)+((v>>1)&1)+((v>>2)&1); }
+function memoDone3(id){
+  const s=memoSec(id); if(!s) return 0;
+  let n=0; s.rows.forEach((r,i)=>{ if(memoBits(id,i)===7) n++; }); return n;
+}
+function memoTouched(id){
+  const s=memoSec(id); if(!s) return 0;
+  let n=0; s.rows.forEach((r,i)=>{ if(memoBits(id,i)) n++; }); return n;
+}
 
 VIEWS.memo = ()=>{
   if(!MEMO){ setHead('暗記ノート',''); app.append($(`<p class="note">この版には暗記ノートが入っていません。</p>`)); return; }
   setHead(MEMO.title, MEMO.sub||'');
   const secs = MEMO.sections||[];
   const rows = secs.reduce((n,s)=>n+s.rows.length,0);
-  const marked = secs.reduce((n,s)=>n+memoMarkCount(s.id),0);
+  const d3 = secs.reduce((n,s)=>n+memoDone3(s.id),0);
 
   app.append($(`<section class="card">
     <h2>使い方</h2>
     <p class="note">${esc(MEMO.note||'')}<br>
-    行をおすと右側だけが見えます。「<b>もう一度</b>」をつけた行は、章の上のほうにまとめて表示されます。</p>
+    行をおすと右側だけが見えます。右端の<b>チェック欄は3つ</b>あり、1周目・2周目・3周目の印です。
+    言えた回だけチェックを入れてください。</p>
     <div class="stats" style="margin-top:12px">
       <div class="stat"><b>${secs.length}</b><span>章</span></div>
       <div class="stat"><b>${rows}</b><span>項目</span></div>
-      <div class="stat"><b>${marked}</b><span>もう一度</span></div>
+      <div class="stat"><b>${d3}<span style="font-size:13px;color:var(--muted)">/${rows}</span></b><span>3回そろった</span></div>
     </div>
   </section>`));
 
-  if(marked){
-    const b=$(`<button class="btn">「もう一度」をつけた${marked}項目だけを見る</button>`);
+  if(rows-d3 > 0 && d3 > 0){
+    const b=$(`<button class="btn">3回そろっていない${rows-d3}項目だけを見る</button>`);
     b.onclick=()=>go('memosec',{id:'__mk__'});
     app.append(b);
   }
@@ -878,11 +903,11 @@ VIEWS.memo = ()=>{
   const sec=$(`<section class="card"><h2>章をえらぶ</h2><div class="chlist"></div></section>`);
   const list=sec.querySelector('.chlist');
   secs.forEach((s,i)=>{
-    const mk=memoMarkCount(s.id);
+    const dn=memoDone3(s.id), tc=memoTouched(s.id);
     const b=$(`<button class="chrow">
       <span class="no">${i+1}</span>
       <span class="nm">${esc(s.title)}<br><span style="font-size:11px;color:var(--muted)">${esc(s.sub||'')}</span></span>
-      <span class="rt">${s.rows.length}項目${mk?'<br><span style="font-size:11px;color:var(--wrong)">もう一度 '+mk+'</span>':''}</span></button>`);
+      <span class="rt">${s.rows.length}項目${tc?'<br><span style="font-size:11px;color:var(--accent)">3回そろった '+dn+'</span>':''}</span></button>`);
     b.onclick=()=>go('memosec',{id:s.id});
     list.append(b);
   });
@@ -893,11 +918,10 @@ VIEWS.memosec = (o)=>{
   const marksOnly = o.id==='__mk__';
   let title, sub, items;
   if(marksOnly){
-    title='もう一度'; sub='章をこえてまとめたもの';
+    title='3回そろっていない項目'; sub='章をこえてまとめたもの';
     items=[];
     (MEMO.sections||[]).forEach(s=>{
-      const m=memoMarks(s.id);
-      s.rows.forEach((r,i)=>{ if(m[i]) items.push({sid:s.id, i, r, from:s.title}); });
+      s.rows.forEach((r,i)=>{ if(memoBits(s.id,i)!==7) items.push({sid:s.id, i, r, from:s.title}); });
     });
   }else{
     const s=memoSec(o.id);
@@ -927,27 +951,32 @@ VIEWS.memosec = (o)=>{
   bAll.onclick=()=>list.querySelectorAll('.mrow').forEach(el=>el.classList.add('open'));
   bar.append(bHide); bar.append(bAll);
   app.append(bar);
+  app.append($(`<div class="mhead">言えた回にチェック　<i>1</i><i>2</i><i>3</i></div>`));
 
   items.forEach(it=>{
-    const m=memoMarks(it.sid);
-    const row=$(`<div class="mrow${m[it.i]?' mk':''}">
+    const row=$(`<div class="mrow${memoBits(it.sid,it.i)===7?' mk':''}">
       <span class="ml">${esc(it.r.l)}${it.from?'<br><span style="font-size:10px;color:var(--muted);font-weight:400">'+esc(it.from)+'</span>':''}</span>
       <span class="mr"><i>${esc(it.r.r)}</i></span></div>`);
     row.onclick=(ev)=>{
-      if(ev.target.closest('.mk-btn')) return;
+      if(ev.target.closest('.mck')) return;
       row.classList.toggle('open');
     };
-    const mb=$(`<button class="mk-btn" style="flex:none;border:0;border-left:1px solid var(--line);background:transparent;width:58px;font-size:11px;line-height:1.3;padding:0 4px;color:${m[it.i]?'var(--wrong)':'var(--muted)'};font-family:inherit">${m[it.i]?'解除':'もう一度'}</button>`);
-    mb.onclick=async(ev)=>{
-      ev.stopPropagation();
-      m[it.i] = m[it.i]?0:1;
-      if(!m[it.i]) delete m[it.i];
-      row.classList.toggle('mk', !!m[it.i]);
-      mb.textContent = m[it.i]?'解除':'もう一度';
-      mb.style.color = m[it.i]?'var(--wrong)':'var(--muted)';
-      await persist();
-    };
-    row.append(mb);
+    const ck=$(`<span class="mck"></span>`);
+    for(let n=0;n<3;n++){
+      const on = memoNth(it.sid, it.i, n);
+      const b=$(`<button class="${on?'on':''}" aria-label="${n+1}回目">${on?'✓':(n+1)}</button>`);
+      b.onclick=async(ev)=>{
+        ev.stopPropagation();
+        memoToggle(it.sid, it.i, n);
+        const now = memoNth(it.sid, it.i, n);
+        b.classList.toggle('on', !!now);
+        b.textContent = now?'✓':(n+1);
+        row.classList.toggle('mk', memoBits(it.sid,it.i)===7);
+        await persist();
+      };
+      ck.append(b);
+    }
+    row.append(ck);
     list.append(row);
   });
   app.append(list);
